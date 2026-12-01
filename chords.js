@@ -17,7 +17,7 @@ function transposeNoteName(letter, accidental, semitons, useFlats) {
 }
 const CHORD_REGEX = /^([A-G])(#|b)?((?:maj|min|sus|dim|aug|add)?\d{0,2}(?:m(?!aj))?[\d\w#\+\-]*)(\/([A-G])(#|b)?)?$/;
 function parseChord(token) {
-  const m = token.match(CHORD_REGEX);
+  const m = String(token).match(CHORD_REGEX);
   if (!m) return null;
   return { root: m[1], accidental: m[2] || "", suffix: m[3] || "", bassRoot: m[5] || null, bassAccidental: m[6] || "" };
 }
@@ -30,19 +30,61 @@ function transposeChord(token, semitons, useFlats) {
   return result;
 }
 
+// ==================== NOTAS REAIS DO ACORDE (para o som) ====================
+function intervalosDoSufixo(s) {
+  let terca = 4, quinta = 7;
+  const ext = [];
+  if (/^m(?!aj)/.test(s) || /^min/.test(s)) terca = 3;
+  if (/sus2/.test(s)) terca = 2;
+  else if (/sus/.test(s)) terca = 5;
+  if (/dim/.test(s)) { terca = 3; quinta = 6; }
+  if (/aug|\+|#5/.test(s)) quinta = 8;
+  if (/b5/.test(s)) quinta = 6;
+  if (/maj7|7M|maj9/.test(s)) ext.push(11);
+  else if (/dim7/.test(s)) ext.push(9);
+  else if (/7|9|11|13/.test(s) && !/add/.test(s)) ext.push(10);
+  if (/6/.test(s)) ext.push(9);
+  if (/9/.test(s)) ext.push(14);
+  return [0, terca, quinta].concat(ext);
+}
+function chordMidiNotes(token) {
+  const c = parseChord(token);
+  if (!c) return null;
+  const rootIdx = noteToIndex(c.root, c.accidental);
+  if (rootIdx === -1) return null;
+  const bassIdx = c.bassRoot ? noteToIndex(c.bassRoot, c.bassAccidental) : rootIdx;
+  const baixo = 40 + (((bassIdx === -1 ? rootIdx : bassIdx) - 4 + 12) % 12); // E2..D#3
+  const base = 48 + rootIdx; // C3..B3
+  const ivs = intervalosDoSufixo(c.suffix);
+  const notas = [baixo];
+  ivs.forEach(function (i) {
+    let n = base + i;
+    while (n <= baixo) n += 12;
+    if (notas.indexOf(n) === -1) notas.push(n);
+  });
+  if (ivs.length < 4 && notas.indexOf(base + 12) === -1) notas.push(base + 12);
+  return notas.sort(function (a, b) { return a - b; });
+}
+
+// ==================== FORMAS (diagramas) ====================
 const OPEN_SHAPES = {
   "C": { frets: [-1,3,2,0,1,0] }, "Cm": { frets: [-1,3,5,5,4,3], base: 3, barre: true },
   "C#": { frets: [-1,4,6,6,6,4], base: 4, barre: true }, "Db": { frets: [-1,4,6,6,6,4], base: 4, barre: true },
+  "C#m": { frets: [-1,4,6,6,5,4], base: 4, barre: true }, "Dbm": { frets: [-1,4,6,6,5,4], base: 4, barre: true },
   "D": { frets: [-1,-1,0,2,3,2] }, "Dm": { frets: [-1,-1,0,2,3,1] },
   "D#": { frets: [-1,6,8,8,8,6], base: 6, barre: true }, "Eb": { frets: [-1,6,8,8,8,6], base: 6, barre: true },
+  "D#m": { frets: [-1,6,8,8,7,6], base: 6, barre: true }, "Ebm": { frets: [-1,6,8,8,7,6], base: 6, barre: true },
   "E": { frets: [0,2,2,1,0,0] }, "Em": { frets: [0,2,2,0,0,0] },
   "F": { frets: [1,3,3,2,1,1], barre: true }, "Fm": { frets: [1,3,3,1,1,1], barre: true },
-  "F#": { frets: [2,4,4,3,2,2], barre: true }, "Gb": { frets: [2,4,4,3,2,2], barre: true },
+  "F#": { frets: [2,4,4,3,2,2], base: 2, barre: true }, "Gb": { frets: [2,4,4,3,2,2], base: 2, barre: true },
+  "F#m": { frets: [2,4,4,2,2,2], base: 2, barre: true }, "Gbm": { frets: [2,4,4,2,2,2], base: 2, barre: true },
   "G": { frets: [3,2,0,0,0,3] }, "Gm": { frets: [3,5,5,3,3,3], base: 3, barre: true },
   "G#": { frets: [4,6,6,5,4,4], base: 4, barre: true }, "Ab": { frets: [4,6,6,5,4,4], base: 4, barre: true },
+  "G#m": { frets: [4,6,6,4,4,4], base: 4, barre: true }, "Abm": { frets: [4,6,6,4,4,4], base: 4, barre: true },
   "A": { frets: [-1,0,2,2,2,0] }, "Am": { frets: [-1,0,2,2,1,0] },
   "A#": { frets: [-1,1,3,3,3,1], barre: true }, "Bb": { frets: [-1,1,3,3,3,1], barre: true },
-  "B": { frets: [-1,2,4,4,4,2], barre: true }, "Bm": { frets: [-1,2,4,4,3,2], barre: true },
+  "A#m": { frets: [-1,1,3,3,2,1], barre: true }, "Bbm": { frets: [-1,1,3,3,2,1], barre: true },
+  "B": { frets: [-1,2,4,4,4,2], base: 2, barre: true }, "Bm": { frets: [-1,2,4,4,3,2], base: 2, barre: true },
 };
 function baseChordKey(token) {
   const c = parseChord(token);
@@ -55,30 +97,46 @@ function getShape(token) {
   return key ? OPEN_SHAPES[key] : null;
 }
 
-function chordDiagramSVG(chord) {
+// Diagrama clicável: toca o acorde e faz as cordas vibrarem.
+// `acordeSom` é o acorde na altura real (útil quando há capotraste).
+function chordDiagramSVG(chord, acordeSom) {
   const shape = getShape(chord);
-  const stringsX = [0,1,2,3,4,5].map((i) => 10 + i * 16);
+  const stringsX = [0,1,2,3,4,5].map(function (i) { return 14 + i * 16; });
   let inner = "";
-  stringsX.forEach((x) => { inner += '<line x1="' + x + '" y1="20" x2="' + x + '" y2="92" stroke="#555" stroke-width="1" />'; });
-  [0,1,2,3,4].forEach((i) => { inner += '<line x1="10" y1="' + (20+i*18) + '" x2="90" y2="' + (20+i*18) + '" stroke="#555" stroke-width="' + (i===0?2.5:1) + '" />'; });
+  [0,1,2,3,4].forEach(function (i) {
+    inner += '<line class="dg-traste' + (i === 0 && !(shape && shape.base) ? ' dg-pestana-nut' : '') + '" x1="14" y1="' + (22 + i * 18) + '" x2="94" y2="' + (22 + i * 18) + '" />';
+  });
+  stringsX.forEach(function (x, i) {
+    inner += '<line class="dg-corda" style="--i:' + i + '" x1="' + x + '" y1="22" x2="' + x + '" y2="94" />';
+  });
   if (shape) {
-    if (shape.barre) inner += '<rect x="8" y="' + (20+0.5*18-5) + '" width="84" height="10" rx="5" fill="#8b0000" opacity="0.85" />';
-    shape.frets.forEach((f, i) => {
+    const minFret = shape.base || 1;
+    if (shape.barre) inner += '<rect class="dg-pestana" x="10" y="' + (22 + 0.5 * 18 - 5) + '" width="88" height="10" rx="5" />';
+    shape.frets.forEach(function (f, i) {
       const x = stringsX[i];
-      if (f === -1) { inner += '<text x="' + x + '" y="12" font-size="10" text-anchor="middle" fill="#e8393a">×</text>'; return; }
-      if (f === 0) { inner += '<circle cx="' + x + '" cy="14" r="4" fill="none" stroke="#e8e0d0" stroke-width="1.3" />'; return; }
-      const relativeFret = shape.base ? f - shape.base + 1 : f;
-      const y = 20 + (relativeFret - 0.5) * 18;
-      inner += '<circle cx="' + x + '" cy="' + y + '" r="5" fill="#c9a227" />';
+      if (f === -1) { inner += '<text class="dg-x" x="' + x + '" y="15" text-anchor="middle">×</text>'; return; }
+      if (f === 0) { inner += '<circle class="dg-solta" cx="' + x + '" cy="12" r="3.6" />'; return; }
+      const rel = f - minFret + 1;
+      inner += '<circle class="dg-dedo" style="--i:' + i + '" cx="' + x + '" cy="' + (22 + (rel - 0.5) * 18) + '" r="5.6" />';
     });
-    if (shape.base) inner += '<text x="95" y="35" font-size="9" fill="#999">' + shape.base + '</text>';
+    if (shape.base) inner += '<text class="dg-casa" x="2" y="35">' + shape.base + '</text>';
   } else {
-    inner += '<text x="50" y="55" font-size="10" text-anchor="middle" fill="#666">sem shape</text>';
+    inner += '<text class="dg-vazio" x="54" y="60" text-anchor="middle">sem forma</text>';
   }
-  return '<div style="text-align:center">' +
-    '<div style="font-weight:700;font-size:15px;margin-bottom:4px;color:#c9a227;font-family:\'Courier New\',monospace">' + escapeHtml(chord) + '</div>' +
-    '<svg width="100" height="110" viewBox="0 0 100 110">' + inner + '</svg>' +
-  '</div>';
+  return '<button class="diagrama" data-action="ouvir" data-som="' + escapeHtml(acordeSom || chord) + '" title="Ouvir ' + escapeHtml(chord) + '">' +
+    '<span class="diagrama-nome">' + formatarAcordeHtml(chord) + '</span>' +
+    '<svg width="108" height="104" viewBox="0 0 108 104" aria-hidden="true">' + inner + '</svg>' +
+    '<span class="diagrama-dica">▶ ouvir</span>' +
+  '</button>';
+}
+
+// "Gm7/F" → G + m7 (menor) + /F
+function formatarAcordeHtml(token) {
+  const c = parseChord(token);
+  if (!c) return escapeHtml(token);
+  return '<span class="ac-raiz">' + escapeHtml(c.root + c.accidental) + '</span>' +
+    (c.suffix ? '<span class="ac-suf">' + escapeHtml(c.suffix) + '</span>' : '') +
+    (c.bassRoot ? '<span class="ac-baixo">/' + escapeHtml(c.bassRoot + c.bassAccidental) + '</span>' : '');
 }
 
 function escapeHtml(str) {
@@ -98,8 +156,6 @@ function isSimboloToken(token) {
   return /\d/.test(token) && /^[()xX\d\s]+$/.test(token);
 }
 
-// Desenha o "%" como ícone (dois círculos + traço) em vez de depender do
-// glifo da fonte, que fica torto/pouco legível em itálico monoespaçado.
 function percentIconSVG(sizePx) {
   const s = sizePx || 20;
   return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" style="vertical-align:middle" xmlns="http://www.w3.org/2000/svg">' +
